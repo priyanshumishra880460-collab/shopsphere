@@ -43,10 +43,13 @@ async function loadAdminStats() {
 }
 
 function renderSalesCharts(stats) {
-  // 1. Monthly Revenue Trend Chart (Simulated 6-month historical curve)
+  // 1. Monthly Revenue Trend Chart (Dynamic live curve)
   const salesCtx = document.getElementById('admin-sales-chart');
   if (salesCtx) {
     if (salesChartInstance) salesChartInstance.destroy();
+
+    const hasSales = Boolean(stats.totalOrders > 0 && stats.totalRevenue > 0);
+    const chartData = hasSales ? [0, 0, 0, 0, 0, stats.totalRevenue] : [0, 0, 0, 0, 0, 0];
 
     salesChartInstance = new Chart(salesCtx, {
       type: 'line',
@@ -54,7 +57,7 @@ function renderSalesCharts(stats) {
         labels: ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct (Current)'],
         datasets: [{
           label: 'Revenue (₹)',
-          data: [18400, 24500, 31200, 29800, 42100, stats.totalRevenue || 55000],
+          data: chartData,
           borderColor: '#4F46E5',
           backgroundColor: 'rgba(79, 70, 229, 0.1)',
           fill: true,
@@ -67,11 +70,17 @@ function renderSalesCharts(stats) {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          legend: { display: false }
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: ctx => ` Revenue: ₹${ctx.raw.toLocaleString('en-IN')}`
+            }
+          }
         },
         scales: {
           y: {
             beginAtZero: true,
+            suggestedMax: hasSales ? undefined : 10000,
             ticks: {
               callback: val => '₹' + (val >= 1000 ? (val / 1000) + 'k' : val)
             }
@@ -86,24 +95,47 @@ function renderSalesCharts(stats) {
   if (catCtx) {
     if (categoryChartInstance) categoryChartInstance.destroy();
 
-    const catLabels = Object.keys(stats.categorySales).map(c => c.toUpperCase());
-    const catData = Object.values(stats.categorySales);
+    const catKeys = Object.keys(stats.categorySales || {}).filter(k => stats.categorySales[k] > 0);
+    const hasCategorySales = catKeys.length > 0;
+
+    const catLabels = hasCategorySales ? catKeys.map(c => c.toUpperCase()) : ['NO SALES YET'];
+    const catData = hasCategorySales ? catKeys.map(k => stats.categorySales[k]) : [1];
+    const catColors = hasCategorySales 
+      ? ['#4F46E5', '#06B6D4', '#F59E0B', '#10B981', '#EC4899', '#8B5CF6']
+      : ['#E2E8F0'];
 
     categoryChartInstance = new Chart(catCtx, {
       type: 'doughnut',
       data: {
-        labels: catLabels.length ? catLabels : ['ELECTRONICS', 'AUDIO', 'FASHION', 'HOME'],
+        labels: catLabels,
         datasets: [{
-          data: catData.length ? catData : [45, 25, 20, 10],
-          backgroundColor: ['#4F46E5', '#06B6D4', '#F59E0B', '#10B981']
+          data: catData,
+          backgroundColor: catColors,
+          borderWidth: 0
         }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          legend: { position: 'bottom' }
-        }
+          legend: { 
+            position: 'bottom',
+            labels: {
+              boxWidth: 12,
+              font: { size: 11, weight: 'bold' },
+              color: hasCategorySales ? '#475569' : '#94A3B8'
+            }
+          },
+          tooltip: {
+            callbacks: {
+              label: function(context) {
+                if (!hasCategorySales) return ' No sales recorded yet';
+                return ` ${context.label}: ₹${context.raw.toLocaleString('en-IN')}`;
+              }
+            }
+          }
+        },
+        cutout: '70%'
       }
     });
   }
@@ -231,6 +263,19 @@ async function loadAdminOrders() {
 
     const tbody = document.getElementById('admin-orders-tbody');
     if (!tbody) return;
+
+    if (!orders || orders.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="text-center py-12 text-slate-400 font-medium text-sm">
+            <div class="text-3xl mb-2">📦</div>
+            <div class="font-bold text-slate-700">No customer checkouts recorded yet</div>
+            <div class="text-xs text-slate-400 mt-1">As customers place orders, they will appear here in real-time.</div>
+          </td>
+        </tr>
+      `;
+      return;
+    }
 
     tbody.innerHTML = orders.map(o => {
       const statusOptions = ['Order Placed', 'Processing', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled'];
